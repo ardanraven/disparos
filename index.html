@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Disparador por Blocos da Elara</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&display=swap');
+        body { font-family: 'Plus Jakarta Sans', sans-serif; }
+        .gradient-bg {
+            background: linear-gradient(135deg, #fff5f5 0%, #ffe4e6 100%);
+        }
+        .custom-shadow {
+            box-shadow: 0 10px 25px -5px rgba(244, 114, 182, 0.1), 0 8px 10px -6px rgba(244, 114, 182, 0.1);
+        }
+    </style>
+</head>
+<body class="gradient-bg min-h-screen p-4 md:p-8">
+    <div class="max-w-4xl mx-auto bg-white/90 backdrop-blur-lg rounded-[2rem] custom-shadow overflow-hidden border border-white">
+        
+        <!-- Header -->
+        <div class="p-8 text-center border-b border-pink-50">
+            <div class="inline-flex items-center justify-center w-16 h-16 bg-pink-100 rounded-2xl mb-4 rotate-3">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-pink-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2 2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                </svg>
+            </div>
+            <h1 class="text-2xl font-bold text-gray-800">Organizador de Envios</h1>
+            <p class="text-gray-500 mt-1">Suba sua lista e eu separo em blocos de 100 para você colar no e-mail! 💌</p>
+        </div>
+
+        <div class="p-8">
+            <!-- Upload Area -->
+            <div id="drop-zone" class="border-2 border-dashed border-pink-200 rounded-3xl p-10 text-center hover:border-pink-400 transition-all cursor-pointer bg-white/50 group mb-8">
+                <input type="file" id="file-input" class="hidden" accept=".xlsx, .xls, .csv">
+                <div class="text-pink-400 group-hover:scale-110 transition-transform mb-3">
+                    <svg class="w-10 h-10 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+                </div>
+                <p class="text-gray-600 font-semibold">Solte seu Excel ou CSV aqui</p>
+            </div>
+
+            <!-- Results Section -->
+            <div id="results-area" class="hidden">
+                <div class="bg-pink-50 rounded-2xl p-6 border border-pink-100 mb-8 flex items-center justify-between">
+                    <div>
+                        <span class="text-pink-600 font-bold text-3xl" id="total-count">0</span>
+                        <span class="text-pink-400 font-medium ml-2">contatos encontrados.</span>
+                    </div>
+                    <div class="text-right text-xs text-gray-400 font-medium max-w-[200px]">
+                        Dica: Cole os e-mails no campo <b>Cco (Cópia Oculta)</b> do seu Gmail.
+                    </div>
+                </div>
+
+                <h3 class="text-lg font-bold text-gray-700 mb-4 flex items-center gap-2">
+                    Seus Blocos de Cópia
+                    <span class="text-xs font-normal bg-gray-100 px-2 py-1 rounded text-gray-500">100 contatos por bloco</span>
+                </h3>
+
+                <div id="blocks-container" class="space-y-4">
+                    <!-- Blocks will be injected here -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-8 left-1/2 -translate-x-1/2 px-8 py-4 bg-gray-900 text-white rounded-2xl text-sm font-bold shadow-2xl transition-all opacity-0 pointer-events-none">
+        Bloco copiado! Agora é só colar no Gmail. 🎀
+    </div>
+
+    <script>
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const resultsArea = document.getElementById('results-area');
+        const blocksContainer = document.getElementById('blocks-container');
+        const totalCountSpan = document.getElementById('total-count');
+        const toast = document.getElementById('toast');
+
+        let emailsList = [];
+
+        // File Interaction
+        dropZone.onclick = () => fileInput.click();
+        fileInput.onchange = (e) => handleFile(e.target.files[0]);
+        
+        dropZone.ondragover = (e) => { e.preventDefault(); dropZone.classList.add('border-pink-400', 'bg-pink-50'); };
+        dropZone.ondragleave = () => dropZone.classList.remove('border-pink-400', 'bg-pink-50');
+        dropZone.ondrop = (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('border-pink-400', 'bg-pink-50');
+            handleFile(e.dataTransfer.files[0]);
+        };
+
+        function showToast() {
+            toast.style.opacity = '1';
+            setTimeout(() => toast.style.opacity = '0', 3000);
+        }
+
+        async function handleFile(file) {
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+                    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+                    emailsList = [];
+                    rows.forEach((row, idx) => {
+                        let val = row[1] || row[0];
+                        if (val) {
+                            let cleanEmail = val.toString().replace(/;/g, '').trim();
+                            if (emailRegex.test(cleanEmail)) {
+                                emailsList.push(cleanEmail);
+                            }
+                        }
+                    });
+
+                    if (emailsList.length > 0) {
+                        renderBlocks();
+                    } else {
+                        alert("Não encontrei e-mails válidos na primeira ou segunda coluna. Dá uma olhadinha no arquivo? 🥺");
+                    }
+                } catch (err) {
+                    alert("Erro ao processar o arquivo. Tente novamente!");
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function renderBlocks() {
+            totalCountSpan.textContent = emailsList.length;
+            resultsArea.classList.remove('hidden');
+            blocksContainer.innerHTML = '';
+
+            // Agora alterado para blocos de 100!
+            const chunkSize = 100;
+            for (let i = 0; i < emailsList.length; i += chunkSize) {
+                const chunk = emailsList.slice(i, i + chunkSize);
+                const blockIdx = Math.floor(i / chunkSize) + 1;
+                
+                const blockDiv = document.createElement('div');
+                blockDiv.className = "bg-white border border-pink-100 rounded-2xl p-5 flex items-center justify-between hover:shadow-md transition-shadow";
+                
+                const emailsString = chunk.join('; ');
+
+                blockDiv.innerHTML = `
+                    <div class="flex-1 mr-4">
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="bg-pink-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full">BLOCO ${blockIdx}</span>
+                            <span class="text-xs text-gray-400">${chunk.length} e-mails</span>
+                        </div>
+                        <div class="text-gray-500 text-xs truncate max-w-md font-mono">
+                            ${emailsString.substring(0, 100)}...
+                        </div>
+                    </div>
+                    <button onclick="copyToClipboard('${emailsString}')" class="bg-pink-50 text-pink-600 hover:bg-pink-100 px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap">
+                        Copiar Destinatários
+                    </button>
+                `;
+                blocksContainer.appendChild(blockDiv);
+            }
+        }
+
+        function copyToClipboard(text) {
+            const textArea = document.createElement("textarea");
+            textArea.value = text;
+            document.body.appendChild(textArea);
+            textArea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textArea);
+            showToast();
+        }
+    </script>
+</body>
+</html>
